@@ -24,7 +24,7 @@ Alloy control.
 
 This makes it a good fit for interfaces such as a persistent map with a
 floating or docked bottom sheet, where the tab bar changes app mode while the
-map stays alive behind it.
+map stays alive behind it. In fact, Apple's "Find My" app for iOS was the main inspiration for the creation of this module.
 
 ## Requirements
 
