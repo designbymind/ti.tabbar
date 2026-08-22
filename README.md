@@ -83,9 +83,8 @@ const Tabbar = require('ti.tabbar')
 
 ```js
 const tabbar = Tabbar.createView({
-	bottom: 0,
-	height: 50,
-	width: Ti.UI.FILL,
+	// NOTE: The 'width' property can be set (but it should be left to the OS to determine automatically)
+	// IMPORTANT: Do not set 'height' property (automatically determined by the OS)
 	selectedIndex: 0,
 	items: [
 		{
@@ -302,9 +301,6 @@ Example:
 
 ```js
 const tabbar = Tabbar.createView({
-	height: 50,
-	bottom: 0,
-	width: Ti.UI.FILL,
 	items: [
 		{
 			id: 'nearby',
@@ -332,9 +328,6 @@ const tabbar = Tabbar.createView({
 
 ```js
 const tabbar = Tabbar.createView({
-	bottom: 0,
-	height: 50,
-	width: Ti.UI.FILL,
 	items: [
 		{
 			id: 'map',
@@ -363,9 +356,6 @@ cannot be loaded, the matching SF Symbol is used as a fallback.
 
 ```js
 const tabbar = Tabbar.createView({
-	bottom: 0,
-	height: 54,
-	width: Ti.UI.FILL,
 	items: [
 		{
 			id: 'feed',
@@ -394,9 +384,6 @@ Omit `title` to create icon-only tab items.
 
 ```js
 const tabbar = Tabbar.createView({
-	bottom: 0,
-	height: 44,
-	width: Ti.UI.FILL,
 	items: [
 		{
 			id: 'map',
@@ -511,12 +498,7 @@ const items = [
 	{id: 'profile', title: 'Profile', systemImage: 'person.crop.circle'}
 ]
 
-const tabbar = Tabbar.createView({
-	bottom: 0,
-	height: 50,
-	width: Ti.UI.FILL,
-	items
-})
+const tabbar = Tabbar.createView({ items })
 
 function selectTabById(id) {
 	const index = items.findIndex((item) => item.id === id)
@@ -659,8 +641,7 @@ state, and user interaction while the tab bar controls the sheet content.
 | `items`         | `Array<Object>` | create / set       | Replaces the tab bar items.    |
 | `selectedIndex` | `Number`        | create / get / set | Zero-based selected tab index. |
 
-The view also supports normal Titanium view properties such as `top`, `bottom`,
-`left`, `right`, `width`, `height`, `visible`, `opacity`, `zIndex`, and
+The view also supports normal Titanium view properties such as `width`, `visible`, `opacity`, `zIndex`, and
 animation-related properties.
 
 ### Events
