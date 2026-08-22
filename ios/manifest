@@ -1,0 +1,19 @@
+#
+# this is your module manifest and used by Titanium
+# during compilation, packaging, distribution, etc.
+#
+version: 1.0.0
+apiversion: 2
+architectures: arm64 x86_64
+mac: false
+description: TiTabBar
+author: DesignByMind LLC
+license: MIT
+copyright: Copyright (c) 2026 by DesignByMind LLC
+
+# these should not be edited
+name: TiTabBar
+moduleid: ti.tabbar
+guid: d634d038-66de-4d43-9d54-58adf053761c
+platform: iphone
+minsdk: 13.3.0.GA
