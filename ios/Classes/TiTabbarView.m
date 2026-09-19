@@ -50,6 +50,131 @@
     return _tabBar;
 }
 
+#pragma mark - Metrics
+
+- (CGSize)tabBarFittingSize
+{
+    CGFloat width = CGRectGetWidth(_tabBar.bounds);
+
+    if (width <= 0) {
+        width = CGRectGetWidth(self.bounds);
+    }
+
+    return [_tabBar sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
+}
+
+- (CGRect)visibleTabBarFrame
+{
+    [_tabBar layoutIfNeeded];
+
+    if (@available(iOS 26.0, *)) {
+        CGRect tabBarBounds =
+            [_tabBar convertRect:_tabBar.bounds toView:self];
+        CGRect visibleFrame = CGRectNull;
+
+        for (UIView *subview in _tabBar.subviews) {
+            if (subview.hidden || subview.alpha <= 0) {
+                continue;
+            }
+
+            CGRect subviewFrame =
+                [subview convertRect:subview.bounds toView:self];
+            subviewFrame =
+                CGRectIntersection(tabBarBounds, subviewFrame);
+
+            if (CGRectIsNull(subviewFrame) || CGRectIsEmpty(subviewFrame)) {
+                continue;
+            }
+
+            visibleFrame = CGRectIsNull(visibleFrame)
+                ? subviewFrame
+                : CGRectUnion(visibleFrame, subviewFrame);
+        }
+
+        if (!CGRectIsNull(visibleFrame) && !CGRectIsEmpty(visibleFrame)) {
+            return visibleFrame;
+        }
+    }
+
+    return CGRectNull;
+}
+
+- (CGFloat)tabBarHeight
+{
+    CGSize fittingSize = [self tabBarFittingSize];
+    CGRect visibleFrame = [self visibleTabBarFrame];
+
+    if (!CGRectIsNull(visibleFrame) &&
+        CGRectGetHeight(visibleFrame) <= fittingSize.height) {
+        return CGRectGetHeight(visibleFrame);
+    }
+
+    return MAX(0, fittingSize.height - [self safeAreaBottom]);
+}
+
+- (CGFloat)tabBarBottomSpacing
+{
+    CGSize fittingSize = [self tabBarFittingSize];
+
+    return MAX(0, fittingSize.height - [self tabBarHeight]);
+}
+
+- (CGFloat)safeAreaBottom
+{
+    UIWindow *window = _tabBar.window ?: self.window;
+
+    if (window != nil) {
+        return MAX(0, window.safeAreaInsets.bottom);
+    }
+
+    return MAX(0, _tabBar.safeAreaInsets.bottom);
+}
+
+#pragma mark - Hit Testing
+
+- (CGRect)tabBarInteractiveFrame
+{
+    CGRect visibleFrame = [self visibleTabBarFrame];
+
+    if (!CGRectIsNull(visibleFrame) && !CGRectIsEmpty(visibleFrame)) {
+        return visibleFrame;
+    }
+
+    CGRect tabBarFrame =
+        [_tabBar convertRect:_tabBar.bounds toView:self];
+    CGSize fittingSize = [self tabBarFittingSize];
+    CGFloat fittingHeight =
+        MIN(CGRectGetHeight(tabBarFrame), fittingSize.height);
+    CGFloat visibleHeight =
+        MIN(fittingHeight, [self tabBarHeight]);
+
+    if (visibleHeight <= 0 || fittingHeight <= 0) {
+        return CGRectNull;
+    }
+
+    return CGRectMake(
+        CGRectGetMinX(tabBarFrame),
+        CGRectGetMaxY(tabBarFrame) - fittingHeight,
+        CGRectGetWidth(tabBarFrame),
+        visibleHeight
+    );
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
+{
+    if (![super pointInside:point withEvent:event]) {
+        return NO;
+    }
+
+    CGRect interactiveFrame = [self tabBarInteractiveFrame];
+
+    if (CGRectIsNull(interactiveFrame) || CGRectIsEmpty(interactiveFrame)) {
+        return YES;
+    }
+
+    return CGRectContainsPoint(interactiveFrame, point);
+}
+
 #pragma mark - Helpers
 
 - (void)applySelectedIndex:(NSInteger)index

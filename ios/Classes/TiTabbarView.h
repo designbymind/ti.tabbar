@@ -16,4 +16,8 @@
     BOOL _hasExplicitSelectedIndex;
 }
 
+- (CGFloat)tabBarHeight;
+- (CGFloat)tabBarBottomSpacing;
+- (CGFloat)safeAreaBottom;
+
 @end

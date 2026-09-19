@@ -636,13 +636,46 @@ state, and user interaction while the tab bar controls the sheet content.
 
 ### View Properties
 
-| Property        | Type            | Access             | Description                    |
-| --------------- | --------------- | ------------------ | ------------------------------ |
-| `items`         | `Array<Object>` | create / set       | Replaces the tab bar items.    |
-| `selectedIndex` | `Number`        | create / get / set | Zero-based selected tab index. |
+| Property              | Type            | Access             | Description                                                                                                                   |
+| --------------------- | --------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `items`               | `Array<Object>` | create / set       | Replaces the tab bar items.                                                                                                   |
+| `selectedIndex`       | `Number`        | create / get / set | Zero-based selected tab index.                                                                                                |
+| `tabBarHeight`        | `Number`        | get                | Visible native tab-bar element height in iOS points, excluding its bottom placement spacing. Returns `0` before attachment.  |
+| `tabBarBottomSpacing` | `Number`        | get                | Spacing between the visible tab-bar element and the bottom of UIKit's fitting region. Returns `0` before attachment.          |
+| `safeAreaBottom`      | `Number`        | get                | Hosting window's bottom safe-area inset in iOS points. Returns `0` before attachment.                                         |
 
-The view also supports normal Titanium view properties such as `width`, `visible`, `opacity`, `zIndex`, and
-animation-related properties.
+The view also supports normal Titanium view properties such as `width`,
+`visible`, `opacity`, `zIndex`, and animation-related properties.
+
+Read the native metrics after the tab bar has been laid out:
+
+```js
+tabbar.addEventListener('postlayout', () => {
+	Ti.API.info(`Tab bar height: ${tabbar.tabBarHeight}`)
+	Ti.API.info(`Tab bar bottom spacing: ${tabbar.tabBarBottomSpacing}`)
+	Ti.API.info(`Bottom safe area: ${tabbar.safeAreaBottom}`)
+})
+```
+
+`tabBarHeight` measures the laid-out visible native tab-bar element rather than
+the Titanium wrapper's frame or UIKit's complete fitting region. On iOS 26 and
+later, this excludes the spacing beneath the floating glass tab bar.
+`tabBarBottomSpacing` reports that excluded spacing. `safeAreaBottom` is
+reported separately from the hosting window; it is a device safe-area
+measurement and is not necessarily equal to the floating tab bar's bottom
+spacing.
+
+### Touch-Through Behavior
+
+The Titanium wrapper may fill its parent so UIKit can position the native tab
+bar correctly. Native hit testing is limited to the visible tab-bar element,
+including its actual horizontal bounds. Transparent space above, beside, and
+below the floating tab bar passes touches through to sibling views underneath,
+such as a `Ti.UI.TableView`, while tab items remain interactive.
+
+The interactive frame is calculated from UIKit's current layout. Applications
+do not need to hard-code `tabBarHeight` or `tabBarBottomSpacing` values to
+enable touch-through behavior.
 
 ### Events
 

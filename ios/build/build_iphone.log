@@ -1,9 +1,9 @@
 
-8/21/2026, 10:45:04 PM
+9/19/2026, 9:02:29 AM
 
 Operating System
   Name                        = macOS
-  Version                     = 26.5.2
+  Version                     = 26.6.2
   Architecture                = 64-bit
   # CPUs                      = 10
   Memory                      = 64.0GB
@@ -16,9 +16,9 @@ Titanium CLI
   CLI Version                 = 8.1.4
 
 Titanium SDK
-  SDK Version                 = 13.3.0.GA
-  SDK Path                    = /Users/jasondavidmiller/Library/Application Support/Titanium/mobilesdk/osx/13.3.0.GA
+  SDK Version                 = 13.4.1.GA
+  SDK Path                    = /Users/jasondavidmiller/Library/Application Support/Titanium/mobilesdk/osx/13.4.1.GA
   Target Platform             = iphone
 
 Command
-  /Users/jasondavidmiller/.nvm/versions/node/v22.18.0/bin/node /Users/jasondavidmiller/.nvm/versions/node/v22.18.0/bin/ti build -p ios --build-only
+  /Users/jasondavidmiller/.nvm/versions/node/v22.18.0/bin/node /Users/jasondavidmiller/.nvm/versions/node/v22.18.0/bin/ti build -p ios --build-only --project-dir ios --sdk 13.4.1.GA --config {"paths":{"xcode":["/Applications/Xcode-RC.app"]}} --no-prompt --no-banner --no-progress-bars --log-level info
