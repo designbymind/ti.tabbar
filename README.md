@@ -1,7 +1,88 @@
 # ti.tabbar
 
-`ti.tabbar` is a Titanium iOS native module that exposes a standalone `UITabBar`
-as a normal Titanium view.
+`ti.tabbar` is a Titanium iOS native module with a standalone `UITabBar` and an
+optional trailing Action button.
+
+### Action button (1.2.1)
+
+Set `actionButton` to place a separate native button beside the `UITabBar`.
+UIKit lays out the tab items and supplies their selection behavior. The
+button uses system glass on iOS 26+ and standard UIKit styling on earlier
+supported versions.
+
+```js
+const bar = require('ti.tabbar').createView({
+    top: 0, bottom: 0, left: 0, right: 0,
+    items: [
+        { id: 'home', title: 'Home', systemImage: 'house' },
+        { id: 'profile', title: 'Profile', systemImage: 'person.crop.circle' }
+    ],
+    actionButton: {
+        id: 'create',
+        systemImage: { name: 'plus', size: 24, weight: 'semibold' },
+        systemImageTintColor: '#FFFFFF',
+        tintColor: '#5856D6',
+        accessibilityLabel: 'Create'
+    }
+})
+
+bar.addEventListener('action', (event) => {
+    Ti.API.info(event.id) // 'create', with the selected tab unchanged
+})
+```
+
+The live `actionButton` dictionary accepts `id`, `systemImage`, `image`,
+`systemImageTintColor`, `tintColor`, `accessibilityLabel`, and `enabled`.
+
+In 1.2.4, `systemImage` accepts either a symbol name or
+`{ name, size, weight }`. This applies to the action button and tab items,
+including each item's `selectedSystemImage`. Use a positive size in points
+and a weight of `ultralight`, `thin`, `light`, `regular`, `medium`,
+`semibold`, `bold`, `heavy`, or `black`. Omit either option to keep its
+default. The action symbol defaults to 23 points and medium weight.
+
+With Ti.AnchoredPresentation 1.2.2 or later, present a custom-content popover
+from the native glass button using
+`popover.show({ sourceView: tabBar, sourceSubview: 'actionButton' })`.
+
+Starting in 1.2.3:
+
+- `tintColor` colors the button background and uses prominent Liquid Glass on iOS 26 and later.
+- `systemImageTintColor` colors the SF Symbol, including the fallback plus.
+  A custom `image` takes precedence and keeps its rendering behavior.
+
+Both colors accept Titanium colors. Omit them for the default glass
+background and adaptive label color. Reassign the dictionary to change the
+button or set it to `null` to remove it and restore the full width to the bar. The
+visible size options apply to the tabs and are constrained to the available
+width when the Action button is present. If the wrapper is too narrow for
+the tabs and a usable button, the native tabs take the full width.
+
+When updating a 1.2.0 prototype, remove the `mode` property from the view
+configuration. The standalone UIKit tab bar now handles all tab selection.
+
+| Read-only property | Meaning |
+| --- | --- |
+| `tabBarHeight` | Visible capsule height in points, excluding bottom spacing. |
+| `tabBarBottomSpacing` | Gap beneath the capsule within the bar's fitting region. |
+| `safeAreaBottom` | Bottom safe-area inset of the hosting window. |
+| `visibleTabBarFrame` | Capsule rectangle in the Titanium wrapper's coordinates. |
+| `actionButtonFrame` | Action rectangle in the same coordinates, or `null` when absent or space is insufficient. |
+| `occupiedBottomHeight` | Distance from the bottom-docked wrapper's bottom to the top of the row, including the action when present. Zero when the wrapper is hidden. |
+
+Read the layout after `postlayout`. The `metricschange` event reports changed
+height, spacing, safe area, and obstruction. Use the measured obstruction
+from a wrapper that reaches the layout's bottom edge. A safe-area-aware host
+should account for the inset it already reserves.
+
+`show()` and `hide()` control the row together and retain selection.
+Hit testing accepts the native bar and enabled action button separately so the
+gap and transparent wrapper pass touches through. For a
+`NavigationWindow`, have the app's navigation host apply the visible window's
+`tabBarHidden` policy. Keyboard-aware hosts can reserve the measured resting
+height in the composer's parent and let KeyboardControl move the composer
+during keyboard transitions. Keep that resting reservation during temporary
+keyboard-driven hiding so the composer has a stable return position.
 
 It is intended for apps that need iOS-native tab bar styling and selection
 behavior without adopting `UITabBarController`, `Ti.UI.TabGroup`, or a
@@ -216,7 +297,7 @@ Each object in `items` can use the following properties.
 | `title`                   | `String`                                         | `null`                                     | Text label shown below the icon. Omit for icon-only tabs.                               |
 | `image`                   | `String` / `Ti.Filesystem.File` / resource value | none                                       | Custom unselected image. Takes precedence over `systemImage`.                           |
 | `selectedImage`           | `String` / `Ti.Filesystem.File` / resource value | none                                       | Custom selected image. Takes precedence over `selectedSystemImage`.                     |
-| `systemImage`             | `String`                                         | none                                       | SF Symbol name for the unselected image.                                                |
+| `systemImage`             | `String` / `Object`                              | none                                       | SF Symbol name or configuration for the unselected image.                               |
 | `selectedSystemImage`     | `String`                                         | none                                       | SF Symbol name for the selected image.                                                  |
 | `renderingMode`           | `String`                                         | `automatic`                                | `automatic`, `template`, or `original`. Applied to both selected and unselected images. |
 | `iconSize`                | `Number`                                         | `28`                                       | Maximum point size for custom images. Custom images larger than this are scaled down.   |
@@ -542,31 +623,21 @@ function activateTab(index) {
 
 ### Show, Hide, And Animate
 
-Because `ti.tabbar` is a Titanium view, use normal Titanium view visibility and
-animation APIs.
+Use `show()` and `hide()` for immediate changes. Pass `{ animated: true }`
+to slide the native tab bar and Action button together across the bottom
+edge of the window at their configured opacity. `duration` is optional
+and defaults to 250 milliseconds. In 1.2.5, pass `fade: true` to add an
+opacity fade to the slide. Reduce Motion makes the change immediate.
 
 ```js
-tabbar.hide()
-tabbar.show()
+tabbar.hide({ animated: true })
+tabbar.show({ animated: true, duration: 250, fade: true })
 ```
 
-```js
-tabbar.animate({
-	bottom: 0,
-	duration: 220,
-	curve: Ti.UI.ANIMATION_CURVE_EASE_OUT
-})
-```
-
-```js
-function hideTabbar() {
-	tabbar.animate({
-		bottom: -60,
-		duration: 180,
-		curve: Ti.UI.ANIMATION_CURVE_EASE_IN
-	})
-}
-```
+The row passes touches through while it moves. An animated hide keeps the
+row's layout and `visible` value until the exit completes, then publishes
+zero `occupiedBottomHeight` through `metricschange`. Calling the opposite
+method during a transition reverses it from the current visual position.
 
 ### Cleanup
 
@@ -658,10 +729,43 @@ state, and user interaction while the tab bar controls the sheet content.
 | --------------- | --------------- | ------------------ | ------------------------------ |
 | `items`         | `Array<Object>` | create / set       | Replaces the tab bar items.    |
 | `selectedIndex` | `Number`        | create / get / set | Zero-based selected tab index. |
+| `tabBarHeight`  | `Number`        | get                | Visible native tab-bar element height in iOS points, excluding its bottom placement spacing. Returns `0` before the view is attached. |
+| `tabBarBottomSpacing` | `Number`   | get                | Spacing between the visible tab-bar element and the bottom of UIKit's tab-bar fitting region. Returns `0` before the view is attached. |
+| `safeAreaBottom` | `Number`       | get                | Hosting window's bottom safe-area inset in iOS points. Returns `0` before the view is attached. |
 
 The view also supports normal Titanium view properties such as `top`, `bottom`,
 `left`, `right`, `width`, `height`, `visible`, `opacity`, `zIndex`, and
 animation-related properties.
+
+Read the native metrics after the tab bar has been laid out:
+
+```js
+tabbar.addEventListener('postlayout', () => {
+	Ti.API.info(`Tab bar height: ${tabbar.tabBarHeight}`)
+	Ti.API.info(`Tab bar bottom spacing: ${tabbar.tabBarBottomSpacing}`)
+	Ti.API.info(`Bottom safe area: ${tabbar.safeAreaBottom}`)
+})
+```
+
+`tabBarHeight` measures the laid-out visible native tab-bar element rather than
+the Titanium wrapper's frame or UIKit's complete fitting region. On iOS 26 and
+later, this excludes the spacing beneath the floating glass tab bar.
+`tabBarBottomSpacing` reports that excluded spacing. `safeAreaBottom` is
+reported separately from the hosting window; it is a device safe-area
+measurement and is not necessarily equal to the floating tab bar's bottom
+spacing.
+
+### Touch-Through Behavior
+
+The Titanium wrapper may fill its parent so UIKit can position the native tab
+bar correctly. Native hit testing is limited to the visible tab-bar element,
+including its actual horizontal bounds. Transparent space above, beside, and
+below the floating tab bar passes touches through to sibling views underneath,
+such as a `Ti.UI.TableView`, while tab items remain interactive.
+
+The interactive frame is calculated from UIKit's current layout. Applications
+do not need to hard-code `tabBarHeight` or `tabBarBottomSpacing` values to
+enable touch-through behavior.
 
 ### Events
 
@@ -716,3 +820,53 @@ Contributions are welcome. Before opening a pull request:
 ## License
 
 MIT
+
+
+### Visible capsule sizing (1.1.0)
+
+`visibleTabBarFrame` is a read-only `{ x, y, width, height }` rectangle in the
+Titanium view's coordinates, measured after native layout. It is `null` before
+attachment or when UIKit has not produced a visible frame. Read it after
+`postlayout`; it describes the capsule, not the wrapper or individual items.
+
+`visibleWidth` optionally requests the visible capsule width in points. The
+module uniformly scales the complete native control to the requested width and
+centers the capsule within its Titanium view. Height, icons, labels, and touch
+targets scale proportionally. Give the Titanium view at least this width.
+
+`visibleHeight` optionally requests the visible capsule height in points. UIKit
+has no separate capsule-height setter: this option uniformly scales the entire
+native bar, including icons, labels, spacing, and touch targets. Use this instead
+of `visibleWidth` to size by height. If both are positive, `visibleWidth` takes
+precedence so the control is never stretched. Smaller values reduce touch
+targets. Neither option sets the wrapper height. Allow the measured
+`tabBarHeight + tabBarBottomSpacing` points for the wrapper.
+
+Both sizing properties accept positive numbers; zero, negative, nonfinite, or
+unset values disable that sizing request. With both unset, default behavior remains
+unchanged. Measurements reflect actual UIKit layout; do not assume a requested
+size before a valid frame is available.
+
+```javascript
+var tabs = require('ti.tabbar').createView({
+    width: 200,
+    height: Ti.UI.FILL,
+    bottom: 0,
+    visibleWidth: 200,
+    // To size by height instead, omit visibleWidth and set visibleHeight.
+    items: [
+        { id: 'people', title: 'People', systemImage: 'person.fill' },
+        { id: 'places', title: 'Places', systemImage: 'storefront.fill' }
+    ],
+    selectedIndex: 0
+});
+tabs.addEventListener('postlayout', function () {
+    Ti.API.info(tabs.visibleTabBarFrame);
+});
+```
+
+Alloy uses the same properties:
+
+```xml
+<View module="ti.tabbar" width="200" visibleWidth="200" bottom="0" />
+```
