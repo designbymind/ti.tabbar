@@ -25,6 +25,9 @@
 - (CGFloat)tabBarHeight;
 - (CGFloat)tabBarBottomSpacing;
 - (CGFloat)safeAreaBottom;
+- (void)updateActionLongPress;
+- (BOOL)presentActionButtonOverView:(UIView *)view options:(NSDictionary *)options animated:(BOOL)animated;
+- (void)restoreActionButtonAnimated:(BOOL)animated;
 - (void)cancelVisibilityAnimation;
 - (void)prepareAnimatedShow:(NSTimeInterval)duration fade:(BOOL)fade;
 - (BOOL)animateHide:(NSTimeInterval)duration fade:(BOOL)fade completion:(void (^)(void))completion;

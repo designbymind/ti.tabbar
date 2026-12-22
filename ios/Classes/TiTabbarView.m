@@ -12,8 +12,33 @@
 
 static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 
+/** Carries the action button above an overlay and reports when that overlay is gone. */
+@interface TiTabbarLiftedActionHost : UIView
+@property (nonatomic, copy) void (^overlayRemoved)(void);
+@end
+
+@implementation TiTabbarLiftedActionHost
+- (void)didMoveToWindow
+{
+    [super didMoveToWindow];
+    if (self.window != nil) return;
+    // A full-screen modal also detaches the window. Only a removed overlay counts.
+    __weak TiTabbarLiftedActionHost *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        TiTabbarLiftedActionHost *host = weakSelf;
+        if (host.window == nil && host.superview.superview == nil && host.overlayRemoved != nil) host.overlayRemoved();
+    });
+}
+@end
+
 @implementation TiTabbarView {
     UIButton *_actionButton;
+    CGRect _actionFrame;
+    BOOL _actionHidden;
+    TiTabbarLiftedActionHost *_liftedHost;
+    NSDictionary *_liftedDefinition;
+    NSUInteger _liftID;
+    UILongPressGestureRecognizer *_actionLongPress;
     NSDictionary *_actionDefinition;
     BOOL _metricsQueued;
     NSDictionary *_lastMetrics;
@@ -274,7 +299,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     CGFloat minimumTabWidth = MAX(1, _tabBar.items.count) * 44;
     CGFloat maximumActionSize = MIN(CGRectGetHeight(row), CGRectGetWidth(row) - minimumTabWidth - gap);
     if (maximumActionSize < minimumActionSize) {
-        _actionButton.hidden = YES;
+        [self placeActionButton:CGRectNull];
         [self layoutNativeBarInRect:self.bounds limitWidth:NO];
         return;
     }
@@ -285,7 +310,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     [self layoutNativeBarInRect:slot limitWidth:YES];
     CGRect barFrame = [self tabBarInteractiveFrame];
     if (CGRectIsNull(barFrame) || CGRectIsEmpty(barFrame)) {
-        _actionButton.hidden = YES;
+        [self placeActionButton:CGRectNull];
         return;
     }
 
@@ -297,14 +322,28 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
         [self layoutNativeBarInRect:slot limitWidth:YES];
         barFrame = [self tabBarInteractiveFrame];
         if (CGRectIsNull(barFrame) || CGRectIsEmpty(barFrame)) {
-            _actionButton.hidden = YES;
+            [self placeActionButton:CGRectNull];
             return;
         }
     }
     CGFloat x = rtl ? CGRectGetMinX(barFrame) - gap - size : CGRectGetMaxX(barFrame) + gap;
     CGFloat y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(barFrame) - size / 2, CGRectGetMaxY(row) - size));
-    _actionButton.frame = CGRectMake(x, y, size, size);
-    _actionButton.hidden = NO;
+    [self placeActionButton:CGRectMake(x, y, size, size)];
+}
+
+/** Records the button's slot in this view, even while the button itself is lifted. */
+- (void)placeActionButton:(CGRect)frame
+{
+    _actionHidden = CGRectIsNull(frame);
+    if (!_actionHidden) _actionFrame = frame;
+    _actionButton.hidden = _actionHidden;
+    if (_actionHidden) return;
+    if (_liftedHost == nil) {
+        _actionButton.frame = frame;
+    } else {
+        _liftedHost.frame = [self convertRect:frame toView:_liftedHost.superview];
+        _actionButton.frame = _liftedHost.bounds;
+    }
 }
 
 - (void)setVisibleWidth_:(id)value
@@ -336,6 +375,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 - (void)setActionButton_:(id)value
 {
     _actionDefinition = [value isKindOfClass:NSDictionary.class] ? [value copy] : nil;
+    if (_actionDefinition == nil) [self returnActionButton];
     [self refreshActionButton];
     [self setNeedsLayout];
 }
@@ -345,15 +385,20 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     if (_actionDefinition == nil) {
         [_actionButton removeFromSuperview];
         _actionButton = nil;
+        _actionLongPress = nil;
         return;
     }
+    NSDictionary *definition = _liftedDefinition ?: _actionDefinition;
     if (_actionButton == nil) {
         _actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
         [_actionButton addTarget:self action:@selector(actionPressed) forControlEvents:UIControlEventPrimaryActionTriggered];
         [self addSubview:_actionButton];
+        [self updateActionLongPress];
     }
-    UIColor *backgroundTint = [TiUtils colorValue:_actionDefinition[@"tintColor"]].color;
-    UIColor *symbolTint = [TiUtils colorValue:_actionDefinition[@"systemImageTintColor"]].color;
+    UIColor *backgroundTint = [TiUtils colorValue:definition[@"tintColor"]].color;
+    UIColor *symbolTint = [TiUtils colorValue:definition[@"systemImageTintColor"]].color;
+    // Glass above an overlay otherwise picks up the app's tint.
+    if (symbolTint == nil && _liftedDefinition != nil) symbolTint = UIColor.labelColor;
     UIButtonConfiguration *configuration;
     if (@available(iOS 26.0, *)) {
         configuration = backgroundTint == nil
@@ -366,11 +411,11 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     }
     configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     if (backgroundTint != nil) configuration.baseBackgroundColor = backgroundTint;
-    configuration.preferredSymbolConfigurationForImage = [self symbolConfiguration:_actionDefinition[@"systemImage"]
+    configuration.preferredSymbolConfigurationForImage = [self symbolConfiguration:definition[@"systemImage"]
         defaultSize:23 defaultWeight:UIImageSymbolWeightMedium];
     BOOL usesCustomImage = NO;
-    UIImage *image = [self imageForDefinition:_actionDefinition imageKey:@"image" systemImageKey:@"systemImage"
-        renderingMode:[self renderingModeForDefinition:_actionDefinition] usesCustomImage:&usesCustomImage] ?: [UIImage systemImageNamed:@"plus"];
+    UIImage *image = [self imageForDefinition:definition imageKey:@"image" systemImageKey:@"systemImage"
+        renderingMode:[self renderingModeForDefinition:definition] usesCustomImage:&usesCustomImage] ?: [UIImage systemImageNamed:@"plus"];
     configuration.baseForegroundColor = UIColor.labelColor;
     // Standard glass can override the foreground color of template icons.
     if (!usesCustomImage && symbolTint != nil) {
@@ -378,14 +423,148 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     }
     configuration.image = image;
     _actionButton.configuration = configuration;
-    _actionButton.enabled = [TiUtils boolValue:_actionDefinition[@"enabled"] def:YES];
-    _actionButton.accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:_actionDefinition def:NSLocalizedString(@"Actions", nil)];
+    _actionButton.enabled = [TiUtils boolValue:definition[@"enabled"] def:YES];
+    _actionButton.accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:definition def:NSLocalizedString(@"Actions", nil)];
 }
 
 - (void)actionPressed
 {
     NSString *identifier = [TiUtils stringValue:@"id" properties:_actionDefinition def:@"action"];
     [self.proxy fireEvent:@"action" withObject:@{ @"id": identifier ?: @"action" }];
+}
+
+/** Installs the recognizer only while JavaScript is listening, so taps keep their timing. */
+- (void)updateActionLongPress
+{
+    BOOL listening = [self.proxy _hasListeners:@"actionlongpress"];
+    if (listening && _actionButton != nil && _actionLongPress == nil) {
+        _actionLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(actionLongPressed:)];
+        [_actionButton addGestureRecognizer:_actionLongPress];
+    } else if (!listening && _actionLongPress != nil) {
+        [_actionButton removeGestureRecognizer:_actionLongPress];
+        _actionLongPress = nil;
+    }
+    _actionLongPress.enabled = _liftedHost == nil;
+}
+
+- (void)actionLongPressed:(UILongPressGestureRecognizer *)recognizer
+{
+    if (recognizer.state != UIGestureRecognizerStateBegan) return;
+    NSString *identifier = [TiUtils stringValue:@"id" properties:_actionDefinition def:@"action"];
+    [self.proxy fireEvent:@"actionlongpress" withObject:@{ @"id": identifier ?: @"action" }];
+}
+
+#pragma mark - Lifted Action Button
+
+- (BOOL)presentActionButtonOverView:(UIView *)view options:(NSDictionary *)options animated:(BOOL)animated
+{
+    // Join the overlay itself, so the button outlives changes to its content.
+    UIView *overlay = view.superview;
+    if (_actionButton == nil || _actionHidden || overlay == nil || view.window == nil || view.window != self.window) return NO;
+    _liftID++;
+    if (_liftedHost.superview != overlay) {
+        [_liftedHost removeFromSuperview];
+        _liftedHost = [[TiTabbarLiftedActionHost alloc] initWithFrame:[self convertRect:_actionFrame toView:overlay]];
+        __weak TiTabbarView *weakSelf = self;
+        _liftedHost.overlayRemoved = ^{ [weakSelf returnActionButton]; };
+        [overlay addSubview:_liftedHost];
+        [_liftedHost addSubview:_actionButton];
+        _actionButton.frame = _liftedHost.bounds;
+    }
+    NSMutableDictionary *definition = [_actionDefinition mutableCopy];
+    [definition removeObjectForKey:@"image"];
+    definition[@"systemImage"] = options[@"systemImage"] ?: @"xmark";
+    [definition removeObjectForKey:@"systemImageTintColor"];
+    if (options[@"systemImageTintColor"] != nil) definition[@"systemImageTintColor"] = options[@"systemImageTintColor"];
+    definition[@"accessibilityLabel"] = options[@"accessibilityLabel"] ?: NSLocalizedString(@"Close", nil);
+    _liftedDefinition = definition;
+    [self updateActionLongPress];
+    [self exchangeActionImageAnimated:animated clockwise:YES];
+    return YES;
+}
+
+- (void)restoreActionButtonAnimated:(BOOL)animated
+{
+    if (_liftedHost == nil) return;
+    NSUInteger liftID = ++_liftID;
+    _liftedDefinition = nil;
+    [self exchangeActionImageAnimated:animated clockwise:NO];
+    if (!animated) {
+        [self returnActionButton];
+        return;
+    }
+    // Stay above the overlay until its own exit is over. Removal returns it sooner.
+    __weak TiTabbarView *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        TiTabbarView *strongSelf = weakSelf;
+        if (strongSelf != nil && strongSelf->_liftID == liftID) [strongSelf returnActionButton];
+    });
+}
+
+- (void)returnActionButton
+{
+    if (_liftedHost == nil) return;
+    _liftID++;
+    TiTabbarLiftedActionHost *host = _liftedHost;
+    _liftedHost = nil;
+    host.overlayRemoved = nil;
+    BOOL presented = _liftedDefinition != nil;
+    _liftedDefinition = nil;
+    if (_actionButton != nil) {
+        [self addSubview:_actionButton];
+        _actionButton.frame = _actionFrame;
+        if (presented) [self refreshActionButton];
+        [self updateActionLongPress];
+    }
+    [host removeFromSuperview];
+}
+
+/** Swaps the image inside the same glass button: the old one shrinks as the new one grows. */
+- (void)exchangeActionImageAnimated:(BOOL)animated clockwise:(BOOL)clockwise
+{
+    UIImageView *current = _actionButton.imageView;
+    UIImageView *outgoing = nil;
+    if (animated && current.image != nil && _actionButton.window != nil) {
+        outgoing = [[UIImageView alloc] initWithImage:current.image];
+        outgoing.preferredSymbolConfiguration = current.preferredSymbolConfiguration;
+        outgoing.tintColor = current.tintColor;
+        outgoing.contentMode = current.contentMode;
+        outgoing.frame = [current convertRect:current.bounds toView:_actionButton];
+    }
+    [self refreshActionButton];
+    if (outgoing == nil) return;
+    [_actionButton layoutIfNeeded];
+    [_actionButton addSubview:outgoing];
+
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    CGFloat angle = clockwise ? M_PI_4 : -M_PI_4;
+    [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        outgoing.alpha = 0;
+        if (!reduceMotion) outgoing.transform = CGAffineTransformRotate(CGAffineTransformMakeScale(0.4, 0.4), angle);
+    } completion:^(BOOL finished) {
+        [outgoing removeFromSuperview];
+    }];
+
+    // The button lays out its own image view, so animate presentation layers only.
+    CALayer *incoming = _actionButton.imageView.layer;
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @0;
+    fade.toValue = @1;
+    fade.duration = 0.2;
+    [incoming addAnimation:fade forKey:@"ti.tabbar.image.fade"];
+    if (reduceMotion) return;
+    CASpringAnimation *scale = [[CASpringAnimation alloc] initWithPerceptualDuration:0.38 bounce:0.25];
+    scale.keyPath = @"transform.scale";
+    scale.fromValue = @0.4;
+    scale.toValue = @1;
+    scale.duration = scale.settlingDuration;
+    [incoming addAnimation:scale forKey:@"ti.tabbar.image.scale"];
+    CASpringAnimation *turn = [[CASpringAnimation alloc] initWithPerceptualDuration:0.38 bounce:0.25];
+    turn.keyPath = @"transform.rotation.z";
+    turn.fromValue = @(-angle);
+    turn.toValue = @0;
+    turn.duration = turn.settlingDuration;
+    [incoming addAnimation:turn forKey:@"ti.tabbar.image.turn"];
 }
 
 #pragma mark - Metrics
@@ -441,8 +620,8 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 
 - (CGRect)actionButtonFrame
 {
-    if (_actionButton == nil || _actionButton.hidden || CGRectIsEmpty(_actionButton.frame)) return CGRectNull;
-    return _actionButton.frame;
+    if (_actionButton == nil || _actionHidden || CGRectIsEmpty(_actionFrame)) return CGRectNull;
+    return _actionFrame;
 }
 
 - (CGFloat)occupiedBottomHeight

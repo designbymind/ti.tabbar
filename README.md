@@ -88,6 +88,32 @@ It is intended for apps that need iOS-native tab bar styling and selection
 behavior without adopting `UITabBarController`, `Ti.UI.TabGroup`, or a
 navigation-controller-driven app structure.
 
+### Lifted Action button (1.3.0)
+
+Keep the Action button above an overlay that covers the bar, and show a close
+symbol in it until the overlay closes:
+
+```js
+tabBar.presentActionButton({
+  overlayView: overlay,
+  systemImage: { name: 'xmark', size: 20, weight: 'semibold' },
+  accessibilityLabel: 'Close'
+});
+
+tabBar.restoreActionButton();
+```
+
+`presentActionButton` returns `false` when the button can't be lifted. Both
+methods accept `animated: false`. `systemImageTintColor` is optional. The button
+stays at the same screen position and still emits `action` when tapped.
+`actionButtonFrame` and `occupiedBottomHeight` do not change while it is lifted,
+and changes to `actionButton` appear once it is restored. The button restores
+itself if the overlay is removed.
+
+`actionlongpress` fires when the Action button is held. It does not also emit
+`action`. The gesture is added only while there is a listener, and is off while
+the button is lifted.
+
 ## Why This Module Exists
 
 Titanium's built-in tab APIs are useful when the tab bar owns app navigation.

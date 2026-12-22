@@ -6,6 +6,12 @@
 #import "TiTabbarView.h"
 #import "TiUtils.h"
 
+// TiProxy's subclass hooks are not part of TitaniumKit's public headers.
+@interface TiViewProxy (TiTabbarListenerHooks)
+- (void)_listenerAdded:(NSString *)type count:(int)count;
+- (void)_listenerRemoved:(NSString *)type count:(int)count;
+@end
+
 @implementation TiTabbarViewProxy
 
 - (void)show:(id)args
@@ -49,6 +55,50 @@
         }
         [self setTitaniumVisibility:visible arguments:args];
     }, NO);
+}
+
+- (void)_listenerAdded:(NSString *)type count:(int)count
+{
+    [super _listenerAdded:type count:count];
+    [self listenersChanged:type];
+}
+
+- (void)_listenerRemoved:(NSString *)type count:(int)count
+{
+    [super _listenerRemoved:type count:count];
+    [self listenersChanged:type];
+}
+
+- (void)listenersChanged:(NSString *)type
+{
+    if (![type isEqualToString:@"actionlongpress"]) return;
+    TiThreadPerformOnMainThread(^{
+        if ([self viewInitialized]) [(TiTabbarView *)[self view] updateActionLongPress];
+    }, NO);
+}
+
+- (NSNumber *)presentActionButton:(id)args
+{
+    id firstArgument = [args isKindOfClass:NSArray.class] ? [args firstObject] : args;
+    NSDictionary *options = [firstArgument isKindOfClass:NSDictionary.class] ? firstArgument : nil;
+    TiViewProxy *overlay = [options[@"overlayView"] isKindOfClass:TiViewProxy.class] ? options[@"overlayView"] : nil;
+    BOOL animated = [TiUtils boolValue:@"animated" properties:options def:YES];
+    __block BOOL presented = NO;
+    TiThreadPerformOnMainThread(^{
+        if (![self viewAttached] || ![overlay viewAttached]) return;
+        presented = [(TiTabbarView *)[self view] presentActionButtonOverView:[overlay view] options:options animated:animated];
+    }, YES);
+    return @(presented);
+}
+
+- (void)restoreActionButton:(id)args
+{
+    id firstArgument = [args isKindOfClass:NSArray.class] ? [args firstObject] : args;
+    NSDictionary *options = [firstArgument isKindOfClass:NSDictionary.class] ? firstArgument : nil;
+    BOOL animated = [TiUtils boolValue:@"animated" properties:options def:YES];
+    TiThreadPerformOnMainThread(^{
+        if ([self viewInitialized]) [(TiTabbarView *)[self view] restoreActionButtonAnimated:animated];
+    }, YES);
 }
 
 - (NSDictionary *)frameForActionButton:(BOOL)actionButton
