@@ -1,43 +1,53 @@
 # TiTabBar Module
 
-## Description
+`ti.tabbar` provides a standalone UIKit tab bar with optional native action
+buttons. The app handles navigation in response to tab selections.
 
-TODO: Enter your module description here
+Install the iOS module ZIP from the [release page](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.5),
+then add the module to your app's `tiapp.xml`.
 
-## Accessing the TiTabBar Module
+```xml
+<module platform="iphone" version="1.4.5">ti.tabbar</module>
+```
 
-To access this module from JavaScript, you would do the following:
-
-    var titabbar = require("ti.tabbar");
-
-The titabbar variable is a reference to the Module object.
+Load it with `require('ti.tabbar').createView(options)`.
 
 ## Reference
 
-TODO: If your module has an API, you should document
-the reference here.
+### Optional action layouts (1.4.0)
 
-### titabbar.function
+- `leftActionButton` accepts the same dictionary as `actionButton` and
+  requires the original button. It centers the tab capsule between two
+  matching buttons when space allows. Use distinct IDs to route `action`
+  and `actionlongpress`. Set it to `null` to remove it.
+- `rowAlignment: 'right'` aligns a single-button row to the physical right
+  using its measured bottom gap, subject to safe areas and available space.
+  Set `rowAlignment: 'default'` to restore standard placement.
+- In 1.4.5, `rowAlignment: 'centeredTabs'` centers the tab capsule on the window
+  and anchors the single action button independently to the right.
+  `actionButtonRightPadding` overrides the automatic right gap in either
+  single-button alignment. Specify a nonnegative number of points or pass
+  `null` for automatic spacing. The centered layout omits the button if
+  available space cannot fit it alongside the tabs.
+- `leftActionButtonFrame` reports the optional button's rectangle in the
+  wrapper after layout. Use `sourceSubview: 'leftActionButton'` to anchor
+  Ti.AnchoredPresentation to that button.
 
-TODO: This is an example of a module function.
+```js
+var bar = require('ti.tabbar').createView({
+    left: 0, right: 0, bottom: 0, top: 0,
+    rowAlignment: 'centeredTabs',
+    items: [
+        { id: 'people', title: 'People', systemImage: 'person.2' },
+        { id: 'places', title: 'Places', systemImage: 'storefront' }
+    ],
+    actionButton: { id: 'profile', systemImage: 'person.crop.circle', accessibilityLabel: 'Profile' }
+});
 
-### titabbar.property
+bar.actionButtonRightPadding = 24; // Set to null for automatic spacing.
+```
 
-TODO: This is an example of a module property.
-
-## Usage
-
-TODO: Enter your usage example here
-
-## Author
-
-TODO: Enter your author name, email and other contact
-details you want to share here.
-
-## License
-
-TODO: Enter your license/legal information here.
-
+The included `example/app.js` compares the action layouts and padding options.
 
 ### Visible capsule sizing (1.1.0)
 

@@ -21,6 +21,7 @@
 
 - (CGRect)visibleTabBarFrame;
 - (CGRect)actionButtonFrame;
+- (CGRect)leftActionButtonFrame;
 - (CGFloat)occupiedBottomHeight;
 - (CGFloat)tabBarHeight;
 - (CGFloat)tabBarBottomSpacing;

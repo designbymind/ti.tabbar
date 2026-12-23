@@ -1,7 +1,7 @@
 # ti.tabbar
 
-`ti.tabbar` is a Titanium iOS native module with a standalone `UITabBar` and an
-optional trailing Action button.
+`ti.tabbar` is a Titanium iOS native module with a standalone `UITabBar`,
+optional Action buttons, and configurable row alignment.
 
 ### Action button (1.2.1)
 
@@ -58,6 +58,55 @@ visible size options apply to the tabs and are constrained to the available
 width when the Action button is present. If the wrapper is too narrow for
 the tabs and a usable button, the native tabs take the full width.
 
+### Optional action layouts (1.4.0)
+
+Set `leftActionButton` alongside `actionButton` to center the tab capsule
+between two matching glass buttons. Both buttons use the same measured
+diameter and the same gap to the capsule. The left button accepts the
+same configuration as the existing button and emits `action` and
+`actionlongpress` with its own `id` (default `leftAction`). Set it to
+`null` to return to one button. On narrow views the left button is
+omitted first.
+
+```js
+tabbar.leftActionButton = {
+    id: 'search',
+    systemImage: 'magnifyingglass',
+    accessibilityLabel: 'Search'
+}
+```
+
+For a single button, set `rowAlignment: 'right'` to move the capsule and
+button together to the physical right. On a full-width, bottom-docked view
+the right gap matches the measured gap underneath the row wherever space
+and the safe area allow. Set `rowAlignment: 'default'` for standard
+placement. The paired layout takes precedence while both buttons fit.
+
+```js
+tabbar.leftActionButton = null
+tabbar.rowAlignment = 'right'
+```
+
+In 1.4.5, set `rowAlignment: 'centeredTabs'` for a single action button with the tab
+capsule centered on the window and the button anchored to the physical
+right. The default right gap matches the measured bottom gap. Set
+`actionButtonRightPadding` to a nonnegative number of points to override it
+in either single-button alignment. Set it to `null` to restore automatic
+spacing. Layout respects the horizontal safe area and the wrapper bounds.
+When room is limited, the capsule is narrowed symmetrically. If the action
+cannot fit alongside usable tabs, only the centered capsule is shown.
+
+```js
+tabbar.leftActionButton = null
+tabbar.rowAlignment = 'centeredTabs'
+tabbar.actionButtonRightPadding = 24
+```
+
+Use `leftActionButtonFrame` after layout to read the left button's frame in
+the wrapper, or use `sourceSubview: 'leftActionButton'` to anchor a popover.
+`actionButton` continues to identify the original button for presentation
+and overlay lifting.
+
 When updating a 1.2.0 prototype, remove the `mode` property from the view
 configuration. The standalone UIKit tab bar now handles all tab selection.
 
@@ -68,6 +117,7 @@ configuration. The standalone UIKit tab bar now handles all tab selection.
 | `safeAreaBottom` | Bottom safe-area inset of the hosting window. |
 | `visibleTabBarFrame` | Capsule rectangle in the Titanium wrapper's coordinates. |
 | `actionButtonFrame` | Action rectangle in the same coordinates, or `null` when absent or space is insufficient. |
+| `leftActionButtonFrame` | Left action rectangle in the same coordinates, or `null` when absent or space is insufficient. |
 | `occupiedBottomHeight` | Distance from the bottom-docked wrapper's bottom to the top of the row, including the action when present. Zero when the wrapper is hidden. |
 
 Read the layout after `postlayout`. The `metricschange` event reports changed
@@ -147,14 +197,14 @@ bar is only a control in your own layout.
 
 ## Installation
 
-Build or download the module ZIP, then install it as you would any Titanium iOS
-module.
+Download the module ZIP from the [iOS v1.4.5 release](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.5),
+then install it as you would any Titanium iOS module.
 
 Add the module to your app's `tiapp.xml`:
 
 ```xml
 <modules>
-  <module platform="iphone" version="<version>">ti.tabbar</module>
+  <module platform="iphone" version="1.4.5">ti.tabbar</module>
 </modules>
 ```
 
@@ -164,6 +214,11 @@ Then rebuild the app:
 ti clean
 ti build -p ios
 ```
+
+Run the [Classic example](example/app.js) to cycle through paired actions,
+a right-aligned row, and centered tabs with a right action. In either
+single-action alignment, use **Right padding** to cycle through automatic,
+0, 24, and 48 points.
 
 ## Building The Module
 

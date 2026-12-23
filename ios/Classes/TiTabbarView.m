@@ -40,6 +40,12 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     NSUInteger _liftID;
     UILongPressGestureRecognizer *_actionLongPress;
     NSDictionary *_actionDefinition;
+    UIButton *_leftActionButton;
+    NSDictionary *_leftActionDefinition;
+    UILongPressGestureRecognizer *_leftActionLongPress;
+    BOOL _rightAlignedRow;
+    BOOL _centeredTabs;
+    CGFloat _actionButtonRightPadding;
     BOOL _metricsQueued;
     NSDictionary *_lastMetrics;
     NSTimeInterval _pendingShowDuration;
@@ -60,6 +66,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     _selectedIndex = NSNotFound;
     _pendingSelectedIndex = NSNotFound;
     _hasExplicitSelectedIndex = NO;
+    _actionButtonRightPadding = NAN;
 
     _tabBar = [[UITabBar alloc] initWithFrame:self.bounds];
     _tabBar.delegate = self;
@@ -175,7 +182,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 - (void)animateVisibility:(BOOL)visible duration:(NSTimeInterval)duration fade:(BOOL)fade completion:(void (^)(void))completion
 {
     [self layoutIfNeeded];
-    CGRect row = CGRectUnion([self tabBarInteractiveFrame], [self actionButtonFrame]);
+    CGRect row = [self visibleRowFrame];
     if (CGRectIsNull(row) || CGRectIsEmpty(row)) row = self.bounds;
 
     // The animation offsets position in the layer's parent coordinate space.
@@ -242,7 +249,12 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     if (_actionButton != nil) {
         [self layoutBarAndAction];
     } else {
-        [self layoutNativeBarInRect:self.bounds limitWidth:NO];
+        _leftActionButton.hidden = YES;
+        if (_centeredTabs) {
+            [self layoutCenteredCapsuleInSlot:[self centeredSlotWithin:[self actionLayoutBounds]]];
+        } else {
+            [self layoutNativeBarInRect:self.bounds limitWidth:NO];
+        }
     }
     _layingOutTabBar = NO;
     [self scheduleMetricsChange];
@@ -276,59 +288,190 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     }
 }
 
-- (CGRect)tabSlotInRect:(CGRect)row actionSize:(CGFloat)size gap:(CGFloat)gap rtl:(BOOL)rtl
+- (CGRect)tabSlotInRect:(CGRect)row actionSize:(CGFloat)size gap:(CGFloat)gap left:(BOOL)left right:(BOOL)right
 {
-    row.size.width -= size + gap;
-    if (rtl) row.origin.x += size + gap;
+    if (left) {
+        row.origin.x += size + gap;
+        row.size.width -= size + gap;
+    }
+    if (right) row.size.width -= size + gap;
     return row;
+}
+
+- (CGRect)measureBarInRow:(CGRect)row actionSize:(CGFloat *)size maximumSize:(CGFloat)maximum
+    gap:(CGFloat)gap left:(BOOL)left right:(BOOL)right
+{
+    CGRect slot = [self tabSlotInRect:row actionSize:*size gap:gap left:left right:right];
+    [self layoutNativeBarInRect:slot limitWidth:YES];
+    CGRect bar = [self tabBarInteractiveFrame];
+    if (CGRectIsNull(bar) || CGRectIsEmpty(bar)) return CGRectNull;
+
+    CGFloat matchingSize = MIN(maximum, MAX(44, CGRectGetHeight(bar)));
+    if (fabs(matchingSize - *size) > 0.5) {
+        *size = matchingSize;
+        slot = [self tabSlotInRect:row actionSize:*size gap:gap left:left right:right];
+        [self layoutNativeBarInRect:slot limitWidth:YES];
+        bar = [self tabBarInteractiveFrame];
+    }
+    return CGRectIsEmpty(bar) ? CGRectNull : bar;
+}
+
+- (CGFloat)rightEdgeForRowBounds:(CGRect)bounds within:(CGRect)row
+{
+    CGRect window = self.window == nil ? self.bounds : [self convertRect:self.window.bounds fromView:self.window];
+    CGFloat padding = _actionButtonRightPadding;
+    if (!isfinite(padding)) {
+        if (self.window == nil) return CGRectGetMaxX(row);
+        padding = MAX(0, CGRectGetMaxY(window) - CGRectGetMaxY(bounds));
+    }
+    return MIN(CGRectGetMaxX(row), CGRectGetMaxX(window) - padding);
+}
+
+- (CGRect)actionLayoutBounds
+{
+    UIEdgeInsets safe = self.safeAreaInsets;
+    CGRect row = self.bounds;
+    row.origin.x += safe.left;
+    row.size.width -= safe.left + safe.right;
+    if (@available(iOS 26.0, *)) return row; // UIKit supplies the floating capsule margins.
+    return CGRectInset(row, 8, 0);
+}
+
+- (CGRect)centeredSlotWithin:(CGRect)row
+{
+    CGRect window = self.window == nil ? self.bounds : [self convertRect:self.window.bounds fromView:self.window];
+    CGFloat center = CGRectGetMidX(window);
+    if (center <= CGRectGetMinX(row) || center >= CGRectGetMaxX(row)) return row;
+    CGFloat halfWidth = MIN(center - CGRectGetMinX(row), CGRectGetMaxX(row) - center);
+    return CGRectMake(center - halfWidth, CGRectGetMinY(row), 2 * halfWidth, CGRectGetHeight(row));
+}
+
+- (CGRect)layoutCenteredCapsuleInSlot:(CGRect)slot
+{
+    [self layoutNativeBarInRect:slot limitWidth:YES];
+    CGRect frame = [self tabBarInteractiveFrame];
+    if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) return CGRectNull;
+    CGFloat offset = CGRectGetMidX(slot) - CGRectGetMidX(frame);
+    _tabBar.center = CGPointMake(_tabBar.center.x + offset, _tabBar.center.y);
+    return CGRectOffset(frame, offset, 0);
+}
+
+- (void)layoutCenteredTabsWithActionInRow:(CGRect)row gap:(CGFloat)gap minimumTabWidth:(CGFloat)minimumTabWidth
+{
+    CGRect slot = [self centeredSlotWithin:row];
+    CGRect frame = [self layoutCenteredCapsuleInSlot:slot];
+    CGFloat center = CGRectGetMidX(slot);
+    CGRect action = CGRectNull;
+
+    // Measuring the constrained capsule again accounts for UIKit's size and
+    // the caller's proportional visibleWidth / visibleHeight sizing.
+    for (NSUInteger pass = 0; pass < 3 && !CGRectIsNull(frame); pass++) {
+        CGFloat size = MAX(44, CGRectGetHeight(frame));
+        if (size > CGRectGetHeight(row)) break;
+        CGFloat y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(frame) - size / 2, CGRectGetMaxY(row) - size));
+        CGRect button = CGRectMake(0, y, size, size);
+        CGFloat edge = [self rightEdgeForRowBounds:CGRectUnion(frame, button) within:row];
+        button.origin.x = edge - size;
+        CGFloat maxTabX = CGRectGetMinX(button) - gap;
+        if (CGRectGetMaxX(frame) <= maxTabX) {
+            action = button;
+            break;
+        }
+        CGFloat halfWidth = maxTabX - center;
+        if (2 * halfWidth < minimumTabWidth || pass == 2) break;
+        CGRect smaller = CGRectMake(center - halfWidth, CGRectGetMinY(slot), 2 * halfWidth, CGRectGetHeight(slot));
+        frame = [self layoutCenteredCapsuleInSlot:smaller];
+    }
+
+    if (CGRectIsNull(action)) [self layoutCenteredCapsuleInSlot:slot];
+    [self placeActionButton:action];
 }
 
 - (void)layoutBarAndAction
 {
     const CGFloat gap = 8;
     const CGFloat minimumActionSize = 44;
-    UIEdgeInsets safe = self.safeAreaInsets;
-    CGRect row = self.bounds;
-    row.origin.x += safe.left;
-    row.size.width -= safe.left + safe.right;
-    if (@available(iOS 26.0, *)) {
-        // The floating UITabBar supplies its own outer margins.
-    } else {
-        row = CGRectInset(row, gap, 0);
-    }
+    CGRect row = [self actionLayoutBounds];
     CGFloat minimumTabWidth = MAX(1, _tabBar.items.count) * 44;
-    CGFloat maximumActionSize = MIN(CGRectGetHeight(row), CGRectGetWidth(row) - minimumTabWidth - gap);
+    // Use symmetric safe-area margins for the paired layout.
+    CGFloat symmetricMargin = MAX(CGRectGetMinX(row) - CGRectGetMinX(self.bounds),
+        CGRectGetMaxX(self.bounds) - CGRectGetMaxX(row));
+    CGRect pairedRow = CGRectInset(self.bounds, symmetricMargin, 0);
+    BOOL paired = _leftActionButton != nil &&
+        CGRectGetWidth(pairedRow) >= minimumTabWidth + 2 * (minimumActionSize + gap);
+    _leftActionButton.hidden = YES;
+    if (_centeredTabs && !paired) {
+        [self layoutCenteredTabsWithActionInRow:row gap:gap minimumTabWidth:minimumTabWidth];
+        return;
+    }
+    if (paired) row = pairedRow;
+    NSInteger actionCount = paired ? 2 : 1;
+    CGFloat maximumActionSize = MIN(CGRectGetHeight(row), (CGRectGetWidth(row) - minimumTabWidth) / actionCount - gap);
     if (maximumActionSize < minimumActionSize) {
         [self placeActionButton:CGRectNull];
         [self layoutNativeBarInRect:self.bounds limitWidth:NO];
         return;
     }
 
-    BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    BOOL rtl = !_rightAlignedRow && !paired &&
+        self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     CGFloat size = MIN(maximumActionSize, MAX(minimumActionSize, CGRectGetWidth(_actionButton.bounds)));
-    CGRect slot = [self tabSlotInRect:row actionSize:size gap:gap rtl:rtl];
-    [self layoutNativeBarInRect:slot limitWidth:YES];
-    CGRect barFrame = [self tabBarInteractiveFrame];
-    if (CGRectIsNull(barFrame) || CGRectIsEmpty(barFrame)) {
+    CGRect barFrame = [self measureBarInRow:row actionSize:&size maximumSize:maximumActionSize
+        gap:gap left:paired || rtl right:!rtl];
+    if (CGRectIsNull(barFrame)) {
         [self placeActionButton:CGRectNull];
         return;
     }
 
-    // Measure UIKit's visible bar, then reserve that diameter for the sibling button.
-    CGFloat matchingSize = MIN(maximumActionSize, MAX(minimumActionSize, CGRectGetHeight(barFrame)));
-    if (fabs(matchingSize - size) > 0.5) {
-        size = matchingSize;
-        slot = [self tabSlotInRect:row actionSize:size gap:gap rtl:rtl];
-        [self layoutNativeBarInRect:slot limitWidth:YES];
-        barFrame = [self tabBarInteractiveFrame];
-        if (CGRectIsNull(barFrame) || CGRectIsEmpty(barFrame)) {
-            [self placeActionButton:CGRectNull];
-            return;
+    CGFloat y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(barFrame) - size / 2, CGRectGetMaxY(row) - size));
+    CGFloat offset = 0;
+    if (paired) {
+        offset = CGRectGetMidX(row) - CGRectGetMidX(barFrame);
+    } else if (_rightAlignedRow) {
+        CGRect button = CGRectMake(CGRectGetMaxX(barFrame) + gap, y, size, size);
+        CGFloat edge = [self rightEdgeForRowBounds:CGRectUnion(barFrame, button) within:row];
+        CGFloat deficit = CGRectGetWidth(barFrame) + gap + size - (edge - CGRectGetMinX(row));
+        if (deficit > 0) {
+            CGRect narrowerRow = row;
+            narrowerRow.size.width = MAX(minimumTabWidth + gap + minimumActionSize, CGRectGetWidth(row) - deficit);
+            CGFloat maximum = MIN(maximumActionSize, CGRectGetWidth(narrowerRow) - minimumTabWidth - gap);
+            size = MIN(maximum, size);
+            barFrame = [self measureBarInRow:narrowerRow actionSize:&size maximumSize:maximum gap:gap left:NO right:YES];
+            if (CGRectIsNull(barFrame)) {
+                [self placeActionButton:CGRectNull];
+                return;
+            }
+            y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(barFrame) - size / 2, CGRectGetMaxY(row) - size));
+            button = CGRectMake(CGRectGetMaxX(barFrame) + gap, y, size, size);
+            edge = [self rightEdgeForRowBounds:CGRectUnion(barFrame, button) within:row];
         }
+        offset = MAX(CGRectGetMinX(row) - CGRectGetMinX(barFrame), edge - CGRectGetMaxX(button));
+    }
+    if (offset != 0) {
+        _tabBar.center = CGPointMake(_tabBar.center.x + offset, _tabBar.center.y);
+        barFrame = CGRectOffset(barFrame, offset, 0);
     }
     CGFloat x = rtl ? CGRectGetMinX(barFrame) - gap - size : CGRectGetMaxX(barFrame) + gap;
-    CGFloat y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(barFrame) - size / 2, CGRectGetMaxY(row) - size));
+    if (paired) {
+        _leftActionButton.frame = CGRectMake(CGRectGetMinX(barFrame) - gap - size, y, size, size);
+        _leftActionButton.hidden = NO;
+    }
     [self placeActionButton:CGRectMake(x, y, size, size)];
+}
+
+- (void)setRowAlignment_:(id)value
+{
+    NSString *alignment = [TiUtils stringValue:value];
+    _rightAlignedRow = [alignment isEqualToString:@"right"];
+    _centeredTabs = [alignment isEqualToString:@"centeredTabs"];
+    [self setNeedsLayout];
+}
+
+- (void)setActionButtonRightPadding_:(id)value
+{
+    CGFloat padding = [TiUtils floatValue:value def:NAN];
+    _actionButtonRightPadding = isfinite(padding) && padding >= 0 ? padding : NAN;
+    [self setNeedsLayout];
 }
 
 /** Records the button's slot in this view, even while the button itself is lifted. */
@@ -369,7 +512,26 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 
 - (UIView *)anchoredPresentationSubviewForIdentifier:(NSString *)identifier
 {
+    if ([identifier isEqualToString:@"leftActionButton"]) return _leftActionButton;
     return [identifier isEqualToString:@"actionButton"] ? _actionButton : nil;
+}
+
+- (void)setLeftActionButton_:(id)value
+{
+    _leftActionDefinition = [value isKindOfClass:NSDictionary.class] ? [value copy] : nil;
+    if (_leftActionDefinition == nil) {
+        [_leftActionButton removeFromSuperview];
+        _leftActionButton = nil;
+        _leftActionLongPress = nil;
+    } else {
+        if (_leftActionButton == nil) {
+            _leftActionButton = [self addActionButton];
+            _leftActionButton.hidden = YES;
+            [self updateActionLongPress];
+        }
+        [self configureActionButton:_leftActionButton definition:_leftActionDefinition];
+    }
+    [self setNeedsLayout];
 }
 
 - (void)setActionButton_:(id)value
@@ -388,17 +550,27 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
         _actionLongPress = nil;
         return;
     }
-    NSDictionary *definition = _liftedDefinition ?: _actionDefinition;
     if (_actionButton == nil) {
-        _actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_actionButton addTarget:self action:@selector(actionPressed) forControlEvents:UIControlEventPrimaryActionTriggered];
-        [self addSubview:_actionButton];
+        _actionButton = [self addActionButton];
         [self updateActionLongPress];
     }
+    [self configureActionButton:_actionButton definition:_liftedDefinition ?: _actionDefinition];
+}
+
+- (UIButton *)addActionButton
+{
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button addTarget:self action:@selector(actionPressed:) forControlEvents:UIControlEventPrimaryActionTriggered];
+    [self addSubview:button];
+    return button;
+}
+
+- (void)configureActionButton:(UIButton *)button definition:(NSDictionary *)definition
+{
     UIColor *backgroundTint = [TiUtils colorValue:definition[@"tintColor"]].color;
     UIColor *symbolTint = [TiUtils colorValue:definition[@"systemImageTintColor"]].color;
     // Glass above an overlay otherwise picks up the app's tint.
-    if (symbolTint == nil && _liftedDefinition != nil) symbolTint = UIColor.labelColor;
+    if (symbolTint == nil && button == _actionButton && _liftedDefinition != nil) symbolTint = UIColor.labelColor;
     UIButtonConfiguration *configuration;
     if (@available(iOS 26.0, *)) {
         configuration = backgroundTint == nil
@@ -422,36 +594,52 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
         image = [image imageWithTintColor:symbolTint renderingMode:UIImageRenderingModeAlwaysOriginal];
     }
     configuration.image = image;
-    _actionButton.configuration = configuration;
-    _actionButton.enabled = [TiUtils boolValue:definition[@"enabled"] def:YES];
-    _actionButton.accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:definition def:NSLocalizedString(@"Actions", nil)];
+    button.configuration = configuration;
+    button.enabled = [TiUtils boolValue:definition[@"enabled"] def:YES];
+    button.accessibilityLabel = [TiUtils stringValue:@"accessibilityLabel" properties:definition def:NSLocalizedString(@"Actions", nil)];
 }
 
-- (void)actionPressed
+- (void)fireActionEvent:(NSString *)event button:(UIView *)button
 {
-    NSString *identifier = [TiUtils stringValue:@"id" properties:_actionDefinition def:@"action"];
-    [self.proxy fireEvent:@"action" withObject:@{ @"id": identifier ?: @"action" }];
+    BOOL left = button == _leftActionButton;
+    NSDictionary *definition = left ? _leftActionDefinition : _actionDefinition;
+    NSString *fallback = left ? @"leftAction" : @"action";
+    NSString *identifier = [TiUtils stringValue:@"id" properties:definition def:fallback];
+    [self.proxy fireEvent:event withObject:@{ @"id": identifier ?: fallback }];
+}
+
+- (void)actionPressed:(UIButton *)button
+{
+    [self fireActionEvent:@"action" button:button];
 }
 
 /** Installs the recognizer only while JavaScript is listening, so taps keep their timing. */
 - (void)updateActionLongPress
 {
     BOOL listening = [self.proxy _hasListeners:@"actionlongpress"];
-    if (listening && _actionButton != nil && _actionLongPress == nil) {
-        _actionLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(actionLongPressed:)];
-        [_actionButton addGestureRecognizer:_actionLongPress];
-    } else if (!listening && _actionLongPress != nil) {
-        [_actionButton removeGestureRecognizer:_actionLongPress];
-        _actionLongPress = nil;
-    }
+    _actionLongPress = [self longPress:_actionLongPress forButton:_actionButton listening:listening];
+    _leftActionLongPress = [self longPress:_leftActionLongPress forButton:_leftActionButton listening:listening];
     _actionLongPress.enabled = _liftedHost == nil;
+}
+
+- (UILongPressGestureRecognizer *)longPress:(UILongPressGestureRecognizer *)recognizer
+    forButton:(UIButton *)button listening:(BOOL)listening
+{
+    if (button == nil) return nil;
+    if (listening && recognizer == nil) {
+        recognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(actionLongPressed:)];
+        [button addGestureRecognizer:recognizer];
+    } else if (!listening && recognizer != nil) {
+        [button removeGestureRecognizer:recognizer];
+        return nil;
+    }
+    return recognizer;
 }
 
 - (void)actionLongPressed:(UILongPressGestureRecognizer *)recognizer
 {
     if (recognizer.state != UIGestureRecognizerStateBegan) return;
-    NSString *identifier = [TiUtils stringValue:@"id" properties:_actionDefinition def:@"action"];
-    [self.proxy fireEvent:@"actionlongpress" withObject:@{ @"id": identifier ?: @"action" }];
+    [self fireActionEvent:@"actionlongpress" button:recognizer.view];
 }
 
 #pragma mark - Lifted Action Button
@@ -624,10 +812,21 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     return _actionFrame;
 }
 
+- (CGRect)leftActionButtonFrame
+{
+    if (_leftActionButton == nil || _leftActionButton.hidden || CGRectIsEmpty(_leftActionButton.frame)) return CGRectNull;
+    return _leftActionButton.frame;
+}
+
+- (CGRect)visibleRowFrame
+{
+    return CGRectUnion([self tabBarInteractiveFrame], CGRectUnion([self actionButtonFrame], [self leftActionButtonFrame]));
+}
+
 - (CGFloat)occupiedBottomHeight
 {
     if (self.window == nil || self.hidden) return 0;
-    CGRect row = CGRectUnion([self tabBarInteractiveFrame], [self actionButtonFrame]);
+    CGRect row = [self visibleRowFrame];
     if (CGRectIsNull(row) || CGRectIsEmpty(row)) return 0;
     return MAX(0, CGRectGetMaxY(self.bounds) - CGRectGetMinY(row));
 }
@@ -725,10 +924,13 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 
     if (CGRectContainsPoint(interactiveFrame, point)) return YES;
     CGRect actionFrame = [self actionButtonFrame];
-    if (!CGRectIsNull(actionFrame)) {
-        return _actionButton.enabled && [[UIBezierPath bezierPathWithOvalInRect:actionFrame] containsPoint:point];
-    }
-    return CGRectIsNull(interactiveFrame) || CGRectIsEmpty(interactiveFrame);
+    CGRect leftFrame = [self leftActionButtonFrame];
+    if (_actionButton.enabled && !CGRectIsNull(actionFrame) &&
+        [[UIBezierPath bezierPathWithOvalInRect:actionFrame] containsPoint:point]) return YES;
+    if (_leftActionButton.enabled && !CGRectIsNull(leftFrame) &&
+        [[UIBezierPath bezierPathWithOvalInRect:leftFrame] containsPoint:point]) return YES;
+    return CGRectIsNull(actionFrame) && CGRectIsNull(leftFrame) &&
+        (CGRectIsNull(interactiveFrame) || CGRectIsEmpty(interactiveFrame));
 }
 
 #pragma mark - Helpers

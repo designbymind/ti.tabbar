@@ -8,6 +8,7 @@
 
 - (NSDictionary *)visibleTabBarFrame;
 - (NSDictionary *)actionButtonFrame;
+- (NSDictionary *)leftActionButtonFrame;
 - (NSNumber *)occupiedBottomHeight;
 - (NSNumber *)tabBarHeight;
 - (NSNumber *)tabBarBottomSpacing;

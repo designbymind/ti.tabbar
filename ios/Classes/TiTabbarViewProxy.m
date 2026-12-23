@@ -101,14 +101,14 @@
     }, YES);
 }
 
-- (NSDictionary *)frameForActionButton:(BOOL)actionButton
+- (NSDictionary *)readFrame:(CGRect (^)(TiTabbarView *view))read
 {
     __block CGRect frame = CGRectNull;
     if ([self viewAttached]) {
         TiThreadPerformOnMainThread(^{
             TiTabbarView *view = (TiTabbarView *)[self view];
             [view layoutIfNeeded];
-            frame = actionButton ? [view actionButtonFrame] : [view visibleTabBarFrame];
+            frame = read(view);
         }, YES);
     }
     if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) return nil;
@@ -118,12 +118,17 @@
 
 - (NSDictionary *)visibleTabBarFrame
 {
-    return [self frameForActionButton:NO];
+    return [self readFrame:^CGRect(TiTabbarView *view) { return [view visibleTabBarFrame]; }];
 }
 
 - (NSDictionary *)actionButtonFrame
 {
-    return [self frameForActionButton:YES];
+    return [self readFrame:^CGRect(TiTabbarView *view) { return [view actionButtonFrame]; }];
+}
+
+- (NSDictionary *)leftActionButtonFrame
+{
+    return [self readFrame:^CGRect(TiTabbarView *view) { return [view leftActionButtonFrame]; }];
 }
 
 - (NSNumber *)occupiedBottomHeight
