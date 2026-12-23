@@ -1,9 +1,9 @@
-# ti.tabbar
+# Ti.TabBar
 
 `ti.tabbar` is a Titanium iOS native module with a standalone `UITabBar`,
 optional Action buttons, and configurable row alignment.
 
-### Action button (1.2.1)
+### Action button (1.2.1+)``
 
 Set `actionButton` to place a separate native button beside the `UITabBar`.
 UIKit lays out the tab items and supplies their selection behavior. The
