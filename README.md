@@ -1,9 +1,9 @@
-# ti.tabbar
+# Ti.TabBar
 
 `ti.tabbar` is a Titanium iOS native module with a standalone `UITabBar`,
 optional Action buttons, and configurable row alignment.
 
-### Action button (1.2.1)
+### Action button (1.2.1+)
 
 Set `actionButton` to place a separate native button beside the `UITabBar`.
 UIKit lays out the tab items and supplies their selection behavior. The
@@ -222,9 +222,9 @@ ti build -p ios
 ```
 
 Run the [Classic example](example/app.js) to cycle through paired actions,
-edge-aligned actions, a right-aligned row, and centered tabs with a right action. In either
-single-action alignment, use **Right padding** to cycle through automatic,
-0, 24, and 48 points.
+edge-aligned actions, a right-aligned row, and centered tabs with a right
+action. In either single-action alignment, use **Right padding** to cycle
+through automatic, 0, 24, and 48 points.
 
 ## Building The Module
 
