@@ -45,6 +45,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     UILongPressGestureRecognizer *_leftActionLongPress;
     BOOL _rightAlignedRow;
     BOOL _centeredTabs;
+    BOOL _edgeActions;
     CGFloat _actionButtonRightPadding;
     BOOL _metricsQueued;
     NSDictionary *_lastMetrics;
@@ -337,6 +338,16 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     return CGRectInset(row, 8, 0);
 }
 
+- (CGFloat)edgeActionInsetForBar:(CGRect)bar within:(CGRect)row
+{
+    if (self.window == nil) return 0;
+    CGRect window = [self convertRect:self.window.bounds fromView:self.window];
+    CGFloat bottomSpacing = MAX(0, CGRectGetMaxY(window) - CGRectGetMaxY(bar));
+    CGFloat leftMargin = CGRectGetMinX(row) - CGRectGetMinX(window);
+    CGFloat rightMargin = CGRectGetMaxX(window) - CGRectGetMaxX(row);
+    return MAX(0, bottomSpacing - MIN(leftMargin, rightMargin));
+}
+
 - (CGRect)centeredSlotWithin:(CGRect)row
 {
     CGRect window = self.window == nil ? self.bounds : [self convertRect:self.window.bounds fromView:self.window];
@@ -397,6 +408,7 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     CGFloat symmetricMargin = MAX(CGRectGetMinX(row) - CGRectGetMinX(self.bounds),
         CGRectGetMaxX(self.bounds) - CGRectGetMaxX(row));
     CGRect pairedRow = CGRectInset(self.bounds, symmetricMargin, 0);
+    if (_edgeActions) pairedRow = [self centeredSlotWithin:pairedRow];
     BOOL paired = _leftActionButton != nil &&
         CGRectGetWidth(pairedRow) >= minimumTabWidth + 2 * (minimumActionSize + gap);
     _leftActionButton.hidden = YES;
@@ -421,6 +433,25 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     if (CGRectIsNull(barFrame)) {
         [self placeActionButton:CGRectNull];
         return;
+    }
+
+    CGFloat edgeInset = 0;
+    if (paired && _edgeActions) {
+        CGFloat maximumInset = (CGRectGetWidth(row) - minimumTabWidth) / 2 - minimumActionSize - gap;
+        CGFloat desiredInset = MIN(MAX(0, maximumInset), [self edgeActionInsetForBar:barFrame within:row]);
+        CGFloat availableInset = (CGRectGetWidth(row) - CGRectGetWidth(barFrame)) / 2 - size - gap;
+        if (desiredInset > MAX(0, availableInset)) {
+            CGRect insetRow = CGRectInset(row, desiredInset, 0);
+            CGFloat maximum = MIN(maximumActionSize, (CGRectGetWidth(insetRow) - minimumTabWidth) / 2 - gap);
+            size = MIN(size, maximum);
+            barFrame = [self measureBarInRow:insetRow actionSize:&size maximumSize:maximum gap:gap left:YES right:YES];
+            if (CGRectIsNull(barFrame)) {
+                [self placeActionButton:CGRectNull];
+                return;
+            }
+            availableInset = (CGRectGetWidth(row) - CGRectGetWidth(barFrame)) / 2 - size - gap;
+        }
+        edgeInset = MIN(MAX(0, availableInset), [self edgeActionInsetForBar:barFrame within:row]);
     }
 
     CGFloat y = MAX(CGRectGetMinY(row), MIN(CGRectGetMidY(barFrame) - size / 2, CGRectGetMaxY(row) - size));
@@ -453,7 +484,12 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
     }
     CGFloat x = rtl ? CGRectGetMinX(barFrame) - gap - size : CGRectGetMaxX(barFrame) + gap;
     if (paired) {
-        _leftActionButton.frame = CGRectMake(CGRectGetMinX(barFrame) - gap - size, y, size, size);
+        CGFloat leftX = CGRectGetMinX(barFrame) - gap - size;
+        if (_edgeActions) {
+            leftX = CGRectGetMinX(row) + edgeInset;
+            x = CGRectGetMaxX(row) - edgeInset - size;
+        }
+        _leftActionButton.frame = CGRectMake(leftX, y, size, size);
         _leftActionButton.hidden = NO;
     }
     [self placeActionButton:CGRectMake(x, y, size, size)];
@@ -463,7 +499,8 @@ static NSString *const TiTabbarVisibilityAnimationKey = @"ti.tabbar.visibility";
 {
     NSString *alignment = [TiUtils stringValue:value];
     _rightAlignedRow = [alignment isEqualToString:@"right"];
-    _centeredTabs = [alignment isEqualToString:@"centeredTabs"];
+    _edgeActions = [alignment isEqualToString:@"edgeActions"];
+    _centeredTabs = _edgeActions || [alignment isEqualToString:@"centeredTabs"];
     [self setNeedsLayout];
 }
 

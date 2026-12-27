@@ -3,11 +3,11 @@
 `ti.tabbar` provides a standalone UIKit tab bar with optional native action
 buttons. The app handles navigation in response to tab selections.
 
-Install the iOS module ZIP from the [release page](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.5),
+Install the iOS module ZIP from the [release page](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.6),
 then add the module to your app's `tiapp.xml`.
 
 ```xml
-<module platform="iphone" version="1.4.5">ti.tabbar</module>
+<module platform="iphone" version="1.4.6">ti.tabbar</module>
 ```
 
 Load it with `require('ti.tabbar').createView(options)`.
@@ -20,6 +20,10 @@ Load it with `require('ti.tabbar').createView(options)`.
   requires the original button. It centers the tab capsule between two
   matching buttons when space allows. Use distinct IDs to route `action`
   and `actionlongpress`. Set it to `null` to remove it.
+- In 1.4.6, `rowAlignment: 'edgeActions'` pins the two buttons to the
+  physical left and right while keeping the tab capsule centered. The
+  buttons use equal margins based on the measured bottom gap, subject
+  to available space and safe areas.
 - `rowAlignment: 'right'` aligns a single-button row to the physical right
   using its measured bottom gap, subject to safe areas and available space.
   Set `rowAlignment: 'default'` to restore standard placement.

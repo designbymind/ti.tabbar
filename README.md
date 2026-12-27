@@ -76,6 +76,12 @@ tabbar.leftActionButton = {
 }
 ```
 
+In 1.4.6, set `rowAlignment: 'edgeActions'` with both action buttons to
+keep the capsule centered and pin the buttons to the physical left and
+right. On a full-width, bottom-docked view, both side margins match the
+measured gap under the capsule wherever available width and safe areas
+allow.
+
 For a single button, set `rowAlignment: 'right'` to move the capsule and
 button together to the physical right. On a full-width, bottom-docked view
 the right gap matches the measured gap underneath the row wherever space
@@ -197,14 +203,14 @@ bar is only a control in your own layout.
 
 ## Installation
 
-Download the module ZIP from the [iOS v1.4.5 release](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.5),
+Download the module ZIP from the [iOS v1.4.6 release](https://github.com/designbymind/ti.tabbar/releases/tag/iOS-v1.4.6),
 then install it as you would any Titanium iOS module.
 
 Add the module to your app's `tiapp.xml`:
 
 ```xml
 <modules>
-  <module platform="iphone" version="1.4.5">ti.tabbar</module>
+  <module platform="iphone" version="1.4.6">ti.tabbar</module>
 </modules>
 ```
 
@@ -216,7 +222,7 @@ ti build -p ios
 ```
 
 Run the [Classic example](example/app.js) to cycle through paired actions,
-a right-aligned row, and centered tabs with a right action. In either
+edge-aligned actions, a right-aligned row, and centered tabs with a right action. In either
 single-action alignment, use **Right padding** to cycle through automatic,
 0, 24, and 48 points.
 
